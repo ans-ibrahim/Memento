@@ -27,10 +27,12 @@ export function formatDate(isoDate, options = {}) {
             return 'No date';
         }
         const month = options.month || 'short';
+        const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(trimmedDate);
         return date.toLocaleDateString('en-US', {
             year: 'numeric',
             month,
-            day: 'numeric'
+            day: 'numeric',
+            timeZone: isDateOnly ? 'UTC' : undefined
         });
     } catch {
         return 'No date';
