@@ -403,7 +403,7 @@ FROM (
     return (Number(row?.max_order) || 0) + 1;
 }
 
-function isValidIsoDate(watchedDate) {
+export function isValidIsoDate(watchedDate) {
     if (typeof watchedDate !== 'string') {
         return false;
     }
@@ -1960,6 +1960,17 @@ VALUES (
 );
 `);
     }
+}
+
+export async function getLatestLoggedTvEpisode(showId) {
+    return queryOne(`
+SELECT tv_episodes.id AS episode_id, tv_episodes.season_number
+FROM tv_episode_plays
+JOIN tv_episodes ON tv_episode_plays.episode_id = tv_episodes.id
+WHERE tv_episode_plays.show_id = ${toSqlLiteral(showId)}
+ORDER BY tv_episode_plays.created_at DESC, tv_episode_plays.id DESC
+LIMIT 1;
+`);
 }
 
 export async function getTvPlaysForShow(showId) {

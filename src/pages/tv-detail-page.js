@@ -30,10 +30,12 @@ import {
     isTvShowInWatchlist,
     addTvEpisodePlay,
     addTvSeasonPlays,
+    getLatestLoggedTvEpisode,
     getTvPlaysForShow,
     updateTvEpisodePlay,
     deleteTvEpisodePlay,
     getAllPlaces,
+    isValidIsoDate,
     updateTvShowImdbRating,
 } from '../utils/database-utils.js';
 import { loadTextureFromUrl, loadTextureFromUrlWithFallback } from '../utils/image-utils.js';
@@ -773,7 +775,38 @@ export const MementoTvDetailPage = GObject.registerClass({
         this.emit('watchlist-changed');
     }
 
-    async _showAddPlayDialog(initialSelection = {}) {
+    _getNextEpisodeSelection(seasons, lastEpisode) {
+        const lastSeasonIndex = seasons.findIndex(season => season.season_number === lastEpisode.season_number);
+        let season = seasons[lastSeasonIndex];
+        const lastEpisodeIndex = season?.episodes.findIndex(episode => episode.id === lastEpisode.episode_id) ?? -1;
+        if (lastEpisodeIndex < 0) {
+            return null;
+        }
+
+        let episode = season.episodes[lastEpisodeIndex + 1];
+        if (!episode) {
+            season = seasons[lastSeasonIndex + 1];
+            episode = season?.episodes.find(episode => episode.episode_number === 1);
+        }
+
+        const today = GLib.DateTime.new_now_local().format('%Y-%m-%d');
+        if (!isValidIsoDate(episode?.air_date) || episode.air_date > today) {
+            return null;
+        }
+        if (isValidIsoDate(season.air_date) && season.air_date > today) {
+            return null;
+        }
+
+        return { seasonNumber: season.season_number, episodeId: episode.id };
+    }
+
+    async _showAddPlayDialog(initialSelection = null) {
+        const episodesBySeason = await getTvSeasonsWithEpisodes(this._showId);
+        const lastEpisode = initialSelection === null ? await getLatestLoggedTvEpisode(this._showId) : null;
+        if (lastEpisode) {
+            initialSelection = this._getNextEpisodeSelection(episodesBySeason, lastEpisode);
+        }
+
         const dialog = new Gtk.Dialog({
             title: _('Log TV Plays'),
             modal: true,
@@ -805,8 +838,6 @@ export const MementoTvDetailPage = GObject.registerClass({
             calendar.set_sensitive(!checkButton.get_active());
         });
         contentArea.append(calendar);
-
-        const episodesBySeason = await getTvSeasonsWithEpisodes(this._showId);
 
         const logTypeLabel = new Gtk.Label({
             label: _('Log type'),
@@ -855,8 +886,13 @@ export const MementoTvDetailPage = GObject.registerClass({
             const episodeList = new Gtk.StringList();
             episodeTargets = [];
 
-            if (selectedSeason) {
-                for (const episode of selectedSeason.episodes || []) {
+            if (selectedSeason?.episodes.length > 0) {
+                if (lastEpisode && !initialSelection) {
+                    episodeList.append(_('Select an episode'));
+                    episodeTargets.push(null);
+                }
+
+                for (const episode of selectedSeason.episodes) {
                     const seasonText = String(episode.season_number || selectedSeason.season_number || 0).padStart(2, '0');
                     const episodeText = String(episode.episode_number || 0).padStart(2, '0');
                     episodeList.append(_('E%s • %s').format(
